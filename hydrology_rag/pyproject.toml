@@ -1,0 +1,54 @@
+[build-system]
+requires = ["setuptools>=75", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hydrology-rag"
+version = "0.2.0"
+description = "Local multi-format RAG knowledge base with DeepSeek generation"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=2.0,<3",
+    "openai>=1.0",
+    "python-dotenv>=1.0",
+    "sentence-transformers>=3.0",
+    "streamlit>=1.40",
+    "pypdf>=5.0",
+    "python-docx>=1.1",
+    "python-pptx>=1.0",
+    "openpyxl>=3.1",
+    "beautifulsoup4>=4.12",
+    "PyMuPDF>=1.26,<2",
+    "rapidocr>=3.9,<4",
+    "onnxruntime>=1.22,<2",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.9",
+]
+
+[project.scripts]
+hydrology-rag = "rag_core.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["rag_core*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-exclude = ["learning/annotated"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+"app.py" = ["E501"]
+"pages/*.py" = ["E501"]

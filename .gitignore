@@ -1,0 +1,33 @@
+# Local secrets and environment overrides
+.env
+.env.*
+!.env.example
+
+# Local test script contains machine-specific credentials
+/rag_test.py
+
+# Python environments and caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# IDE and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Build and package metadata
+build/
+dist/
+*.egg-info/
+
+# Runtime-generated RAG data and models
+**/data/index/*.npy
+**/data/index/*.json
+**/data/raw/*
+!**/data/raw/.gitkeep
+**/models/
