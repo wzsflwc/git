@@ -18,6 +18,7 @@ CJK_RE = re.compile(r"[\u3400-\u9fff]+")
 
 
 def keyword_tokens(text: str) -> set[str]:
+    """提取英文词、完整中文序列及中文二元词作为关键词集合。"""
     lowered = text.lower()
     tokens = set(ASCII_WORD_RE.findall(lowered))
     for sequence in CJK_RE.findall(lowered):
@@ -30,6 +31,7 @@ def keyword_tokens(text: str) -> set[str]:
 
 
 def minmax(values: np.ndarray) -> np.ndarray:
+    """把一维得分缩放到 0～1；常量数组直接归零。"""
     minimum = float(values.min())
     maximum = float(values.max())
     if maximum - minimum < 1e-8:
@@ -38,7 +40,10 @@ def minmax(values: np.ndarray) -> np.ndarray:
 
 
 class HybridRetriever:
+    """融合语义向量与关键词命中率的本地检索器。"""
+
     def __init__(self, settings: Settings, embedder: Embedder | None = None) -> None:
+        """加载现有索引，并预计算每个片段的关键词集合。"""
         payload, self._embeddings = load_index(settings)
         if payload.get("embedding_model") != settings.embedding_model:
             raise IndexErrorBase("当前向量模型与建库时不同，请重新建立索引。")
@@ -50,6 +55,7 @@ class HybridRetriever:
 
     @property
     def stats(self) -> dict[str, int | str]:
+        """返回知识库来源数、片段数和向量模型名称。"""
         return {
             "source_count": len(self.sources),
             "chunk_count": len(self.chunks),
@@ -57,10 +63,12 @@ class HybridRetriever:
         }
 
     def search(self, question: str, top_k: int | None = None) -> list[SearchResult]:
+        """检索问题并返回兼顾相关性与来源多样性的排序结果。"""
         question = question.strip()
         if not question:
             return []
 
+        # BGE 检索模型用查询前缀区分“问题”和普通文档文本。
         query_vector = self._embedder.encode([QUERY_PREFIX + question])[0]
         raw_vector = self._embeddings @ query_vector.astype(np.float32)
         query_keywords = keyword_tokens(question)
@@ -71,6 +79,7 @@ class HybridRetriever:
             ],
             dtype=np.float32,
         )
+        # 两路分数先归一化再按配置权重融合，避免量纲差异主导排序。
         final = self.settings.vector_weight * minmax(raw_vector) + (
             1 - self.settings.vector_weight
         ) * minmax(raw_keyword)
@@ -80,6 +89,7 @@ class HybridRetriever:
         pool = np.argpartition(final, -pool_size)[-pool_size:]
         ordered = pool[np.argsort(final[pool])[::-1]]
 
+        # 第一遍限制同一文件定位最多出现两次，减少结果被单一段落占满。
         selected: list[int] = []
         locator_counts: dict[tuple[str, str], int] = {}
         for value in ordered:
@@ -93,6 +103,7 @@ class HybridRetriever:
             if len(selected) == wanted:
                 break
 
+        # 若多样性约束导致数量不足，再用剩余高分结果补齐。
         for value in ordered:
             index = int(value)
             if len(selected) == wanted:

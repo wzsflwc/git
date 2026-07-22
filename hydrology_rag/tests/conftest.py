@@ -1,3 +1,5 @@
+"""跨测试共享的临时项目配置。"""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -9,6 +11,7 @@ from rag_core.settings import Settings
 
 @pytest.fixture
 def settings(tmp_path: Path) -> Settings:
+    """创建完全位于 pytest 临时目录中的最小有效设置。"""
     raw_dir = tmp_path / "data" / "raw"
     index_dir = tmp_path / "data" / "index"
     raw_dir.mkdir(parents=True)

@@ -18,6 +18,7 @@ from .storage import load_index
 
 
 def configure_logging(verbose: bool = False) -> None:
+    """根据 verbose 开关配置统一的命令行日志格式。"""
     logging.basicConfig(
         level=logging.DEBUG if verbose else logging.INFO,
         format="%(levelname)s | %(message)s",
@@ -33,6 +34,7 @@ def configure_output_encoding() -> None:
 
 
 def print_results(results: list[SearchResult], show_text: bool = False) -> None:
+    """打印检索评分、来源位置以及可选的文本预览。"""
     print("\n检索来源：")
     for item in results:
         chunk = item.chunk
@@ -47,6 +49,7 @@ def print_results(results: list[SearchResult], show_text: bool = False) -> None:
 
 
 def command_build(settings: Settings) -> None:
+    """执行建库命令并输出增量构建摘要。"""
     summary = build_index(settings)
     print("\n索引建立完成")
     print(f"  成功文件：{summary.file_count}")
@@ -58,6 +61,7 @@ def command_build(settings: Settings) -> None:
 
 
 def command_inspect(settings: Settings, show: int) -> None:
+    """读取索引元数据，不加载向量模型即可查看知识库内容。"""
     payload, _ = load_index(settings)
     chunks = payload["chunks"]
     by_type = Counter(item.get("file_type", "未知") for item in chunks)
@@ -83,6 +87,7 @@ def command_inspect(settings: Settings, show: int) -> None:
 
 
 def interactive_search(settings: Settings) -> None:
+    """启动只做本地检索的交互循环。"""
     retriever = HybridRetriever(settings)
     print("本地检索模式已启动，不调用 DeepSeek。输入 exit 退出。")
     while True:
@@ -94,6 +99,7 @@ def interactive_search(settings: Settings) -> None:
 
 
 def interactive_chat(settings: Settings) -> None:
+    """启动检索并调用 DeepSeek 回答的交互循环。"""
     service = RAGService.create(settings)
     print("RAG 问答模式已启动。输入 exit 退出。")
     while True:
@@ -108,6 +114,7 @@ def interactive_chat(settings: Settings) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """定义 build、inspect、search 和 chat 子命令。"""
     parser = argparse.ArgumentParser(description="水务多格式知识库 RAG")
     parser.add_argument("--verbose", action="store_true", help="显示详细日志")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -121,6 +128,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main() -> None:
+    """解析命令行参数并把子命令分派到对应处理函数。"""
     configure_output_encoding()
     parser = build_parser()
     args = parser.parse_args()

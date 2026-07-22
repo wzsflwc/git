@@ -35,6 +35,7 @@ HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
 
 
 def read_text(path: Path) -> str:
+    """按常见中英文编码顺序读取文本文件。"""
     for encoding in ("utf-8-sig", "utf-8", "gb18030", "gbk"):
         try:
             return path.read_text(encoding=encoding)
@@ -44,11 +45,13 @@ def read_text(path: Path) -> str:
 
 
 def _markdown_parts(text: str) -> tuple[DocumentPart, ...]:
+    """按 Markdown 标题层级把正文拆成带章节路径的内容单元。"""
     heading_stack: list[str] = []
     body_lines: list[str] = []
     parts: list[DocumentPart] = []
 
     def flush() -> None:
+        """把当前标题下累积的正文输出为一个内容单元。"""
         body = "\n".join(body_lines).strip()
         if body:
             title = " > ".join(heading_stack) if heading_stack else "文档开头"
@@ -68,16 +71,19 @@ def _markdown_parts(text: str) -> tuple[DocumentPart, ...]:
 
 
 def _load_text(path: Path) -> LoadResult:
+    """把普通文本文件作为一个全文内容单元加载。"""
     text = read_text(path).strip()
     parts = (DocumentPart(locator="全文", text=text),) if text else ()
     return LoadResult(parts=parts)
 
 
 def _load_markdown(path: Path) -> LoadResult:
+    """加载 Markdown 并保留标题层级定位。"""
     return LoadResult(parts=_markdown_parts(read_text(path)))
 
 
 def _load_pdf(path: Path, ocr_enabled: bool = True, ocr_max_pages: int = 200) -> LoadResult:
+    """逐页读取 PDF 文字层，并按需对无文字页面执行 OCR。"""
     try:
         import pymupdf
     except ImportError as error:
@@ -97,6 +103,7 @@ def _load_pdf(path: Path, ocr_enabled: bool = True, ocr_max_pages: int = 200) ->
     ocr_pages = 0
     ocr_attempts = 0
     ocr_failures: list[str] = []
+    # 每页独立形成内容单元，便于检索结果准确回到原 PDF 页码。
     for page_number, page in enumerate(document, start=1):
         text = page.get_text("text", sort=True).strip()
         if text:
@@ -111,6 +118,7 @@ def _load_pdf(path: Path, ocr_enabled: bool = True, ocr_max_pages: int = 200) ->
             )
             continue
 
+        # 没有文字层通常意味着扫描件；在配置上限内转为图片识别。
         empty_pages.append(page_number)
         if not ocr_enabled or ocr_attempts >= ocr_max_pages:
             continue
@@ -158,6 +166,7 @@ def _load_pdf(path: Path, ocr_enabled: bool = True, ocr_max_pages: int = 200) ->
 
 
 def _load_image(path: Path, ocr_enabled: bool = True) -> LoadResult:
+    """加载图片并把 OCR 结果与原图路径一起写入内容单元。"""
     if not ocr_enabled:
         return LoadResult(
             parts=(
@@ -195,6 +204,7 @@ def _load_image(path: Path, ocr_enabled: bool = True) -> LoadResult:
 
 
 def _docx_table_text(table: object) -> str:
+    """把 Word 表格转换为保留行列关系的纯文本。"""
     rows: list[str] = []
     for row in table.rows:
         values = [cell.text.strip().replace("\n", " ") for cell in row.cells]
@@ -204,6 +214,7 @@ def _docx_table_text(table: object) -> str:
 
 
 def _iter_docx_blocks(document: object) -> Iterable[object]:
+    """按文档原始顺序迭代 Word 段落与表格。"""
     from docx.oxml.table import CT_Tbl
     from docx.oxml.text.paragraph import CT_P
     from docx.table import Table
@@ -217,6 +228,7 @@ def _iter_docx_blocks(document: object) -> Iterable[object]:
 
 
 def _load_docx(path: Path) -> LoadResult:
+    """按标题分段加载 Word，同时把表格插回原始位置。"""
     try:
         from docx import Document
         from docx.table import Table
@@ -233,6 +245,7 @@ def _load_docx(path: Path) -> LoadResult:
     parts: list[DocumentPart] = []
 
     def flush() -> None:
+        """输出当前 Word 标题下累积的段落和表格。"""
         text = "\n\n".join(item for item in body if item.strip()).strip()
         if text:
             parts.append(DocumentPart(locator=f"章节：{current_heading}", text=text))
@@ -259,6 +272,7 @@ def _load_docx(path: Path) -> LoadResult:
 
 
 def _load_pptx(path: Path) -> LoadResult:
+    """逐张幻灯片提取标题、文本框和表格内容。"""
     try:
         from pptx import Presentation
     except ImportError as error:
@@ -296,10 +310,12 @@ def _load_pptx(path: Path) -> LoadResult:
 
 
 def _cell_text(value: object) -> str:
+    """把单元格值规范成不含换行的可索引文本。"""
     return "" if value is None else str(value).replace("\n", " ").strip()
 
 
 def _load_xlsx(path: Path) -> LoadResult:
+    """以只读模式加载 Excel，并按行数或字符数分批生成内容单元。"""
     try:
         from openpyxl import load_workbook
     except ImportError as error:
@@ -324,6 +340,7 @@ def _load_xlsx(path: Path) -> LoadResult:
                 start_row = row_number
             last_row = row_number
             buffer.append("\t".join(values))
+            # 双阈值避免稀疏表格片段过碎，也避免长文本单元格撑大片段。
             if len(buffer) >= 40 or sum(map(len, buffer)) >= 4000:
                 parts.append(
                     DocumentPart(
@@ -346,8 +363,10 @@ def _load_xlsx(path: Path) -> LoadResult:
 
 
 def _load_delimited(path: Path) -> LoadResult:
+    """自动识别分隔符并分批加载 CSV、TSV 等表格文本。"""
     text = read_text(path)
     delimiter = "\t" if path.suffix.lower() == ".tsv" else ","
+    # Sniffer 失败时沿用由扩展名推断的默认分隔符。
     try:
         delimiter = csv.Sniffer().sniff(text[:4096], delimiters=",\t;|").delimiter
     except csv.Error:
@@ -385,6 +404,7 @@ def _load_delimited(path: Path) -> LoadResult:
 
 
 def _load_html(path: Path) -> LoadResult:
+    """移除脚本和样式后提取 HTML 可见正文。"""
     try:
         from bs4 import BeautifulSoup
     except ImportError as error:
@@ -420,6 +440,7 @@ def load_document(
     ocr_enabled: bool = True,
     ocr_max_pdf_pages: int = 200,
 ) -> LoadResult:
+    """根据扩展名选择格式加载器，并传递 OCR 相关配置。"""
     suffix = path.suffix.lower()
     if suffix == ".pdf":
         return _load_pdf(path, ocr_enabled=ocr_enabled, ocr_max_pages=ocr_max_pdf_pages)

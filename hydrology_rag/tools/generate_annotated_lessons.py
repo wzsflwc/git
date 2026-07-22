@@ -65,6 +65,7 @@ NAME_EXPLANATIONS = {
 
 
 def _function_name(stripped: str) -> str:
+    """从 def 或 async def 行中提取函数名。"""
     match = re.match(r"(?:async\s+)?def\s+([A-Za-z_][A-Za-z0-9_]*)", stripped)
     return match.group(1) if match else "当前函数"
 
@@ -178,6 +179,7 @@ def explain_line(line: str, relative_path: str) -> str:
 
 
 def annotate_file(source: Path, target: Path, relative_path: str) -> None:
+    """为源码的每个非空行生成同缩进的教学注释副本。"""
     source_lines = source.read_text(encoding="utf-8").splitlines()
     output = [
         "# 本文件是自动生成的教学副本，不参与正式程序运行。",
@@ -197,6 +199,7 @@ def annotate_file(source: Path, target: Path, relative_path: str) -> None:
 
 
 def main() -> None:
+    """清理过期副本并按清单重新生成全部教学文件。"""
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     expected_names = {output_name for output_name, _ in LESSON_FILES}
     for old_lesson in OUTPUT_DIR.glob("*.py"):

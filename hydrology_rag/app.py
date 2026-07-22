@@ -13,6 +13,7 @@ from rag_core.loaders import IMAGE_EXTENSIONS, load_document, read_text
 from rag_core.service import RAGService
 from rag_core.settings import load_settings
 
+# 页面配置必须在其他 Streamlit 命令之前执行。
 st.set_page_config(
     page_title="澄源 · 水务知识库",
     page_icon="💧",
@@ -20,6 +21,7 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
+# 这组样式只负责品牌色和信息层级，不承载业务交互。
 st.markdown(
     """
 <style>
@@ -53,6 +55,7 @@ settings = load_settings()
 
 
 def index_stamp() -> tuple[int, int]:
+    """返回索引文件时间戳，用作服务缓存的失效标记。"""
     chunks_stamp = settings.chunks_file.stat().st_mtime_ns if settings.chunks_file.exists() else 0
     vectors_stamp = (
         settings.embeddings_file.stat().st_mtime_ns if settings.embeddings_file.exists() else 0
@@ -62,11 +65,14 @@ def index_stamp() -> tuple[int, int]:
 
 @st.cache_resource(show_spinner="正在加载本地向量模型与知识库……")
 def load_service(_stamp: tuple[int, int]) -> RAGService:
+    """加载并缓存向量模型与 RAG 服务；时间戳变化时自动重建。"""
     return RAGService.create(settings)
 
 
 @st.cache_data(show_spinner=False)
 def pdf_page_png(path_text: str, page_number: int, modified_ns: int) -> bytes:
+    """把指定 PDF 页渲染为供网页预览的 PNG 字节。"""
+    # modified_ns 只参与 Streamlit 缓存键，不参与渲染计算。
     del modified_ns
     import pymupdf
 
@@ -77,6 +83,8 @@ def pdf_page_png(path_text: str, page_number: int, modified_ns: int) -> bytes:
 
 @st.cache_data(show_spinner=False)
 def extracted_preview(path_text: str, modified_ns: int) -> str:
+    """提取非 PDF 文件的可读文本并缓存预览结果。"""
+    # 文件修改时间变化后，Streamlit 会自动生成新的缓存条目。
     del modified_ns
     path = Path(path_text)
     if path.suffix.lower() in {".md", ".markdown", ".txt", ".csv", ".tsv", ".html", ".htm"}:
@@ -86,15 +94,18 @@ def extracted_preview(path_text: str, modified_ns: int) -> str:
 
 
 def source_label(path_text: str) -> str:
+    """把完整文件路径格式化为简洁的下拉选项标签。"""
     path = Path(path_text)
     return f"{path.name}  ·  {path.suffix.lower().lstrip('.').upper() or 'FILE'}"
 
 
 def chunk_from_dict(payload: dict) -> dict:
+    """兼容“裸片段”和“检索结果内嵌片段”两种字典结构。"""
     return payload.get("chunk", payload)
 
 
 def show_search_trace(rounds: list[dict], sufficient: bool) -> None:
+    """展示每轮查询、判断理由和最终证据充分性。"""
     with st.expander(f"检索过程 · {len(rounds)} 轮", expanded=False):
         for item in rounds:
             marker = "✓ 已足够" if item["sufficient"] else "↻ 需要补充"
@@ -107,6 +118,7 @@ def show_search_trace(rounds: list[dict], sufficient: bool) -> None:
 
 
 def show_sources(sources: list[dict], message_index: int) -> None:
+    """渲染答案引用片段，并允许用户将片段送到右侧原文区。"""
     if not sources:
         st.caption("本次没有命中知识库片段。")
         return
@@ -126,19 +138,21 @@ def show_sources(sources: list[dict], message_index: int) -> None:
             if st.button(
                 "在右侧打开片段与原文",
                 key=f"open-source-{message_index}-{rank}-{chunk['id']}",
-                use_container_width=True,
+                width="stretch",
             ):
                 st.session_state.selected_source_path = chunk["source_path"]
                 st.session_state.selected_chunk_id = chunk["id"]
 
 
 def open_with_desktop(path: Path) -> None:
+    """使用 Windows 文件关联的默认桌面程序打开原文件。"""
     if os.name != "nt":
         raise RuntimeError("当前系统不支持调用 Windows 默认程序。")
     os.startfile(path)  # type: ignore[attr-defined]
 
 
 def show_original(path: Path, selected_chunk: object | None) -> None:
+    """根据文件类型渲染图片、PDF 页或提取后的文本预览。"""
     if not path.exists():
         st.warning("原文件已被移动或删除，索引中的片段仍可查看。")
         return
@@ -146,14 +160,14 @@ def show_original(path: Path, selected_chunk: object | None) -> None:
     suffix = path.suffix.lower()
     media_page = getattr(selected_chunk, "media_page", None) if selected_chunk else None
     if suffix in IMAGE_EXTENSIONS:
-        st.image(str(path), caption=path.name, use_container_width=True)
+        st.image(str(path), caption=path.name, width="stretch")
     elif suffix == ".pdf":
         page_number = media_page or 1
         try:
             st.image(
                 pdf_page_png(str(path), page_number, path.stat().st_mtime_ns),
                 caption=f"{path.name} · 第 {page_number} 页",
-                use_container_width=True,
+                width="stretch",
             )
         except Exception as error:
             st.warning(f"PDF 页面预览失败：{error}")
@@ -173,7 +187,7 @@ def show_original(path: Path, selected_chunk: object | None) -> None:
             st.warning(f"原文预览失败：{error}")
 
     st.code(str(path), language=None, wrap_lines=True)
-    if st.button("用本机默认程序打开原文件", use_container_width=True, key=f"desktop-{path}"):
+    if st.button("用本机默认程序打开原文件", width="stretch", key=f"desktop-{path}"):
         try:
             open_with_desktop(path)
             st.toast("已请求本机默认程序打开文件")
@@ -181,6 +195,7 @@ def show_original(path: Path, selected_chunk: object | None) -> None:
             st.error(f"无法打开：{error}")
 
 
+# 索引或模型加载失败时直接终止本次页面执行，避免后续访问空服务。
 try:
     service = load_service(index_stamp())
 except Exception as error:
@@ -188,15 +203,15 @@ except Exception as error:
     st.info("请关闭网页后重新双击“启动知识库问答.bat”，启动器会自动建库。")
     st.stop()
 
-if "messages" not in st.session_state:
-    st.session_state.messages = []
-if "selected_source_path" not in st.session_state:
-    st.session_state.selected_source_path = service.sources[0]["path"] if service.sources else ""
-if "selected_chunk_id" not in st.session_state:
-    st.session_state.selected_chunk_id = ""
-if "panel_width" not in st.session_state:
-    st.session_state.panel_width = "中"
+# 集中初始化当前浏览器会话的状态，避免组件重跑时丢失对话与选中项。
+st.session_state.setdefault("messages", [])
+st.session_state.setdefault(
+    "selected_source_path", service.sources[0]["path"] if service.sources else ""
+)
+st.session_state.setdefault("selected_chunk_id", "")
+st.session_state.setdefault("panel_width", "中")
 
+# 侧栏只放全局导航、模型信息和对话级操作。
 with st.sidebar:
     st.markdown("### 💧 澄源")
     st.caption("可追溯的水务知识问答")
@@ -209,10 +224,11 @@ with st.sidebar:
     st.divider()
     st.caption(f"回答模型 · {settings.deepseek_model}")
     st.caption(f"向量模型 · {settings.embedding_model}")
-    if st.button("清空当前对话", use_container_width=True):
+    if st.button("清空当前对话", width="stretch"):
         st.session_state.messages = []
         st.rerun()
 
+# 顶部区域同时提供页面说明与右侧证据面板宽度控制。
 hero_left, hero_right = st.columns([4, 1.25], vertical_alignment="center")
 with hero_left:
     st.markdown(
@@ -247,6 +263,7 @@ with chat_column:
             unsafe_allow_html=True,
         )
 
+    # 每次 Streamlit 重跑都根据会话状态重放完整对话。
     for message_index, message in enumerate(st.session_state.messages):
         with st.chat_message(message["role"]):
             st.markdown(message["content"])
@@ -259,6 +276,7 @@ with chat_column:
 
     question = st.chat_input("输入问题，按 Enter 发送")
     if question:
+        # 只传最近六条历史，既支持追问又限制模型上下文长度。
         previous_history = [
             {"role": item["role"], "content": item["content"]}
             for item in st.session_state.messages[-6:]
@@ -321,7 +339,7 @@ with knowledge_column:
             accept_multiple_files=True,
             help=f"单文件不超过 {settings.max_file_mb} MB；同名不同内容会自动保留两个版本。",
         )
-        if st.button("保存并增量更新知识库", disabled=not uploads, use_container_width=True):
+        if st.button("保存并增量更新知识库", disabled=not uploads, width="stretch"):
             with st.status("正在接收文件并更新知识库……", expanded=True) as status:
                 outcomes = save_uploaded_files(
                     list(uploads or []), settings.raw_dir, settings.max_file_mb
@@ -335,6 +353,7 @@ with knowledge_column:
                 status.update(label="知识库更新完成", state="complete")
             st.rerun()
 
+    # 右侧浏览区把“引用片段—文件内全部片段—原文件”串联起来。
     source_paths = [str(item["path"]) for item in service.sources]
     if source_paths:
         requested_path = st.session_state.selected_source_path
@@ -372,7 +391,7 @@ with knowledge_column:
                     "定位片段", range(len(labels)), format_func=lambda i: labels[i]
                 )
                 st.code(file_chunks[chosen].text, language="markdown", wrap_lines=True)
-                if st.button("设为当前对照片段", use_container_width=True):
+                if st.button("设为当前对照片段", width="stretch"):
                     st.session_state.selected_chunk_id = file_chunks[chosen].id
                     st.rerun()
     else:

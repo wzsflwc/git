@@ -14,6 +14,8 @@ from .errors import DocumentLoadError
 
 @dataclass(frozen=True, slots=True)
 class OCRResult:
+    """OCR 文本、有效行数和平均置信度。"""
+
     text: str
     line_count: int
     average_score: float
@@ -21,6 +23,7 @@ class OCRResult:
 
 @lru_cache(maxsize=1)
 def _engine() -> object:
+    """创建并缓存唯一的 RapidOCR 引擎实例。"""
     try:
         from rapidocr import RapidOCR
     except ImportError as error:
@@ -48,6 +51,7 @@ def ocr_image(image: str | Path | bytes, minimum_score: float = 0.45) -> OCRResu
     except Exception as error:
         raise DocumentLoadError(f"图片 OCR 失败：{error}") from error
 
+    # RapidOCR 的返回对象可能没有结果字段，因此统一回退为空元组。
     texts = tuple(getattr(output, "txts", ()) or ())
     scores = tuple(float(value) for value in (getattr(output, "scores", ()) or ()))
     accepted = [

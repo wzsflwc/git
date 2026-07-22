@@ -32,6 +32,7 @@ next_query（不足时给出改写查询，充分时为空字符串）。
 
 
 def build_context(results: Sequence[SearchResult]) -> str:
+    """把排序后的检索结果组装为带稳定引用编号的提示词上下文。"""
     blocks = []
     for item in results:
         chunk = item.chunk
@@ -45,6 +46,7 @@ def build_context(results: Sequence[SearchResult]) -> str:
 
 
 def _history_text(history: Sequence[dict[str, str]] | None) -> str:
+    """截取最近六条对话并限制单条长度，控制提示词体积。"""
     if not history:
         return "（无）"
     recent = history[-6:]
@@ -55,6 +57,7 @@ def _history_text(history: Sequence[dict[str, str]] | None) -> str:
 
 
 def _json_object(text: str) -> dict[str, object]:
+    """从可能夹带说明文字的模型响应中提取首个 JSON 对象。"""
     match = re.search(r"\{.*\}", text, flags=re.DOTALL)
     if not match:
         raise ValueError("模型没有返回 JSON 对象")
@@ -65,7 +68,10 @@ def _json_object(text: str) -> dict[str, object]:
 
 
 class DeepSeekGenerator:
+    """通过 OpenAI 兼容接口调用 DeepSeek 的生成适配器。"""
+
     def __init__(self, settings: Settings) -> None:
+        """保存模型与服务端点设置，实际客户端在调用时创建。"""
         self.settings = settings
 
     def _completion(
@@ -76,6 +82,7 @@ class DeepSeekGenerator:
         max_tokens: int,
         temperature: float,
     ) -> str:
+        """执行一次非流式聊天补全，并统一转换依赖与网络异常。"""
         try:
             from openai import OpenAI
         except ImportError as error:
@@ -106,6 +113,7 @@ class DeepSeekGenerator:
         results: Sequence[SearchResult],
         history: Sequence[dict[str, str]] | None = None,
     ) -> RetrievalDecision:
+        """让模型判断候选资料是否足够，并在不足时生成改写查询。"""
         response = self._completion(
             system=JUDGE_SYSTEM_PROMPT,
             user=(
@@ -121,6 +129,7 @@ class DeepSeekGenerator:
             sufficient = bool(payload.get("sufficient", False))
             reason = str(payload.get("reason", "未给出判断原因")).strip()
             next_query = str(payload.get("next_query", "")).strip()
+        # 判断响应不可解析时宁可继续检索，降低误判“资料充分”的风险。
         except (ValueError, TypeError, json.JSONDecodeError):
             return RetrievalDecision(
                 sufficient=False,
@@ -141,6 +150,7 @@ class DeepSeekGenerator:
         knowledge_base_sufficient: bool = True,
         history: Sequence[dict[str, str]] | None = None,
     ) -> str:
+        """依据检索资料、充分性结论和对话历史生成带引用的回答。"""
         response = self._completion(
             system=ANSWER_SYSTEM_PROMPT,
             user=(

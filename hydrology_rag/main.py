@@ -5,5 +5,6 @@
 
 from rag_core.cli import main
 
+# 只有直接运行 main.py 时才启动 CLI，被其他模块导入时保持无副作用。
 if __name__ == "__main__":
     main()

@@ -14,12 +14,14 @@ from .settings import Settings
 
 
 def _atomic_write_text(path: Path, text: str) -> None:
+    """先写临时文件再原子替换，避免中断后留下半份 JSON。"""
     temporary = path.with_suffix(path.suffix + ".tmp")
     temporary.write_text(text, encoding="utf-8")
     os.replace(temporary, path)
 
 
 def _atomic_save_array(path: Path, array: np.ndarray) -> None:
+    """以原子替换方式保存 NumPy 数组。"""
     temporary = path.with_suffix(path.suffix + ".tmp")
     with temporary.open("wb") as file:
         np.save(file, array)
@@ -27,6 +29,7 @@ def _atomic_save_array(path: Path, array: np.ndarray) -> None:
 
 
 def save_index(settings: Settings, payload: dict[str, Any], embeddings: np.ndarray) -> None:
+    """持久化索引元数据与对应的向量矩阵。"""
     settings.ensure_directories()
     _atomic_save_array(settings.embeddings_file, embeddings)
     _atomic_write_text(
@@ -36,6 +39,7 @@ def save_index(settings: Settings, payload: dict[str, Any], embeddings: np.ndarr
 
 
 def save_report(settings: Settings, report: dict[str, Any]) -> None:
+    """保存最近一次建库的可读报告。"""
     settings.ensure_directories()
     _atomic_write_text(
         settings.build_report_file,
@@ -44,6 +48,7 @@ def save_report(settings: Settings, report: dict[str, Any]) -> None:
 
 
 def load_index(settings: Settings) -> tuple[dict[str, Any], np.ndarray]:
+    """读取并校验索引元数据与向量数量是否一致。"""
     if not settings.chunks_file.exists() or not settings.embeddings_file.exists():
         raise IndexErrorBase("知识库索引不存在，请先运行：python main.py build")
     try:
@@ -58,6 +63,7 @@ def load_index(settings: Settings) -> tuple[dict[str, Any], np.ndarray]:
 
 
 def try_load_index(settings: Settings) -> tuple[dict[str, Any], np.ndarray] | None:
+    """尝试读取索引；索引不可用时返回 None 而不是抛错。"""
     try:
         return load_index(settings)
     except IndexErrorBase:

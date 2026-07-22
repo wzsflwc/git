@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import streamlit as st
 
+# 页面配置必须先于其他 Streamlit 页面元素创建。
 st.set_page_config(page_title="流程全景 · 澄源", page_icon="🗺️", layout="wide")
 
+# 仅调整画布容器和说明文字的外观，交互由下方内嵌页面负责。
 st.markdown(
     """
 <style>
@@ -17,6 +19,7 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
+# 与主页面保持一致的精简导航。
 with st.sidebar:
     st.markdown("### 💧 澄源")
     try:
@@ -32,12 +35,14 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
+# 流程图使用隔离的 HTML 画布实现拖动与缩放，避免影响 Streamlit 主页面状态。
 FLOW_CANVAS = r"""
 <!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8" />
 <style>
+  /* 画布、泳道、节点、连线与控制按钮的视觉规则。 */
   *{box-sizing:border-box} body{margin:0;font-family:"Microsoft YaHei",system-ui,sans-serif;background:#f5faf9;color:#17322e;overflow:hidden}
   #viewport{height:760px;border:1px solid #d7e7e3;border-radius:18px;background-color:#f8fcfb;
     background-image:radial-gradient(#c9ddd8 1px,transparent 1px);background-size:22px 22px;overflow:hidden;position:relative;cursor:grab}
@@ -59,6 +64,7 @@ FLOW_CANVAS = r"""
 </style>
 </head>
 <body>
+<!-- 数据入库和问题回答两条泳道共享同一可缩放画布。 -->
 <div id="viewport" aria-label="可拖动缩放的知识库问答流程图">
   <div class="canvas" id="canvas">
     <section class="lane data"><div class="lane-title">A · 资料怎样进入知识库</div></section>
@@ -89,11 +95,16 @@ FLOW_CANVAS = r"""
   <div class="controls"><button id="minus" aria-label="缩小">−</button><button id="plus" aria-label="放大">＋</button><button class="fit" id="fit">适应</button></div>
 </div>
 <script>
+// 保存视口平移、缩放和拖动状态；所有坐标均相对画布左上角。
 const viewport=document.getElementById('viewport'), canvas=document.getElementById('canvas');
 let scale=.82, x=20, y=10, dragging=false, startX=0, startY=0;
+// 将当前状态一次性同步到 CSS transform。
 function apply(){canvas.style.transform=`translate(${x}px,${y}px) scale(${scale})`}
+// 计算能完整容纳流程图的缩放比例并居中。
 function fit(){const sx=(viewport.clientWidth-30)/1560, sy=(viewport.clientHeight-30)/850;scale=Math.min(sx,sy,1);x=(viewport.clientWidth-1560*scale)/2;y=(viewport.clientHeight-850*scale)/2;apply()}
+// 以鼠标位置或视口中心为缩放锚点，并限制最大最小比例。
 function zoom(delta,cx=viewport.clientWidth/2,cy=viewport.clientHeight/2){const old=scale;scale=Math.max(.42,Math.min(1.45,scale+delta));x=cx-(cx-x)*(scale/old);y=cy-(cy-y)*(scale/old);apply()}
+// 注册滚轮缩放、指针拖动和三个控制按钮。
 viewport.addEventListener('wheel',e=>{e.preventDefault();const r=viewport.getBoundingClientRect();zoom(e.deltaY<0?.08:-.08,e.clientX-r.left,e.clientY-r.top)},{passive:false});
 viewport.addEventListener('pointerdown',e=>{if(e.target.tagName==='BUTTON')return;dragging=true;startX=e.clientX-x;startY=e.clientY-y;viewport.classList.add('dragging');viewport.setPointerCapture(e.pointerId)});
 viewport.addEventListener('pointermove',e=>{if(!dragging)return;x=e.clientX-startX;y=e.clientY-startY;apply()});
@@ -104,6 +115,7 @@ window.addEventListener('resize',fit);fit();
 </body></html>
 """
 
+# st.iframe 隔离内部样式与脚本，并允许键盘用户通过 Tab 聚焦画布。
 st.iframe(FLOW_CANVAS, height=780, width="stretch", tab_index=0)
 
 with st.expander("这张图里最重要的三个保障", expanded=True):

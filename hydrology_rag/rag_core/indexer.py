@@ -21,10 +21,12 @@ logger = logging.getLogger(__name__)
 
 
 def path_key(path: Path | str) -> str:
+    """生成不受 Windows 路径大小写影响的绝对路径键。"""
     return str(Path(path).resolve()).casefold()
 
 
 def file_sha256(path: Path) -> str:
+    """分块计算文件摘要，避免大文件一次性进入内存。"""
     digest = hashlib.sha256()
     with path.open("rb") as file:
         for block in iter(lambda: file.read(1024 * 1024), b""):
@@ -33,6 +35,7 @@ def file_sha256(path: Path) -> str:
 
 
 def discover_files(settings: Settings) -> tuple[list[Path], list[str]]:
+    """扫描所有资料目录，返回支持的文件及可恢复问题列表。"""
     files: dict[str, Path] = {}
     warnings: list[str] = []
     for root in settings.source_dirs:
@@ -58,6 +61,7 @@ def make_chunks(
     source_hash: str,
     settings: Settings,
 ) -> tuple[list[Chunk], list[str]]:
+    """解析一个文件并把其中各内容单元切成可索引片段。"""
     loaded = load_document(
         path,
         ocr_enabled=settings.ocr_enabled,
@@ -65,6 +69,7 @@ def make_chunks(
     )
     chunks: list[Chunk] = []
     for part_number, part in enumerate(loaded.parts, start=1):
+        # 将来源信息写入向量文本，使脱离界面检索时仍保留上下文。
         prefix = f"文件：{path.name}\n位置：{part.locator}\n"
         body_size = max(200, settings.chunk_size - len(prefix))
         pieces = split_long_text(part.text, body_size, settings.chunk_overlap)
@@ -92,9 +97,11 @@ def _reusable_sources(
     settings: Settings,
     old_index: tuple[dict[str, Any], np.ndarray] | None,
 ) -> dict[str, tuple[str, list[Chunk], np.ndarray]]:
+    """从参数兼容的旧索引中整理出可按文件复用的片段和向量。"""
     if old_index is None:
         return {}
     payload, embeddings = old_index
+    # 任何影响片段或向量含义的参数变化都会使旧索引失效。
     compatible = (
         payload.get("index_version") == settings.index_version
         and payload.get("embedding_model") == settings.embedding_model
@@ -123,6 +130,7 @@ def _reusable_sources(
 
 
 def build_index(settings: Settings, embedder: Embedder | None = None) -> BuildSummary:
+    """增量构建知识库索引，仅重新解析和编码发生变化的文件。"""
     settings.ensure_directories()
     files, discovery_warnings = discover_files(settings)
     if not files:
@@ -138,6 +146,7 @@ def build_index(settings: Settings, embedder: Embedder | None = None) -> BuildSu
     rebuilt_count = 0
     reused_count = 0
 
+    # 先逐文件决定复用或重建；变更文本稍后统一批量编码。
     for path in files:
         if path.stat().st_size > max_bytes:
             warning = f"文件超过 {settings.max_file_mb} MB，已跳过：{path}"
@@ -198,6 +207,7 @@ def build_index(settings: Settings, embedder: Embedder | None = None) -> BuildSu
     if not entries:
         raise RuntimeError("所有文件都读取失败或为空，请查看日志。")
 
+    # 合并编码能够充分利用向量模型的批处理能力。
     if changed_texts:
         active_embedder = embedder or SentenceTransformerEmbedder(settings.embedding_model)
         changed_vectors = active_embedder.encode(changed_texts)
@@ -221,6 +231,7 @@ def build_index(settings: Settings, embedder: Embedder | None = None) -> BuildSu
             }
         )
 
+    # 片段和向量按同一 entries 顺序展开，二者下标必须始终一一对应。
     embeddings = np.concatenate(vector_groups, axis=0).astype(np.float32)
     created_at = datetime.now(UTC).isoformat()
     payload = {

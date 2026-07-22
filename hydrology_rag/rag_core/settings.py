@@ -13,6 +13,8 @@ from .errors import ConfigurationError
 
 @dataclass(frozen=True, slots=True)
 class Settings:
+    """集中保存路径、模型、检索、切块和 OCR 等运行参数。"""
+
     project_dir: Path
     raw_dir: Path
     index_dir: Path
@@ -35,6 +37,7 @@ class Settings:
     index_version: int = 3
 
     def validate(self) -> None:
+        """校验所有具有范围约束的配置值。"""
         if self.chunk_size < 200:
             raise ConfigurationError("CHUNK_SIZE 不能小于 200。")
         if not 0 <= self.chunk_overlap < self.chunk_size:
@@ -51,10 +54,12 @@ class Settings:
             raise ConfigurationError("OCR_MAX_PDF_PAGES 必须大于等于 1。")
 
     def ensure_directories(self) -> None:
+        """创建运行必需的原始资料目录和索引目录。"""
         self.raw_dir.mkdir(parents=True, exist_ok=True)
         self.index_dir.mkdir(parents=True, exist_ok=True)
 
     def require_api_key(self) -> str:
+        """返回有效的 DeepSeek Key；缺失时给出可操作的配置错误。"""
         key = self.deepseek_api_key.strip()
         if not key or key.startswith("请填写"):
             raise ConfigurationError("未检测到有效 DEEPSEEK_API_KEY。请在本机 .env 中填写新 Key。")
@@ -62,6 +67,7 @@ class Settings:
 
 
 def _env_int(name: str, default: int) -> int:
+    """读取整型环境变量，并把格式错误转换为项目配置异常。"""
     value = os.getenv(name, str(default))
     try:
         return int(value)
@@ -70,6 +76,7 @@ def _env_int(name: str, default: int) -> int:
 
 
 def _env_float(name: str, default: float) -> float:
+    """读取浮点型环境变量，并提供统一的错误信息。"""
     value = os.getenv(name, str(default))
     try:
         return float(value)
@@ -78,6 +85,7 @@ def _env_float(name: str, default: float) -> float:
 
 
 def _env_bool(name: str, default: bool) -> bool:
+    """读取常见真假字符串形式的布尔环境变量。"""
     value = os.getenv(name, "true" if default else "false").strip().lower()
     if value in {"1", "true", "yes", "on"}:
         return True
@@ -87,11 +95,13 @@ def _env_bool(name: str, default: bool) -> bool:
 
 
 def load_settings(project_dir: Path | None = None) -> Settings:
+    """加载项目 .env 与系统环境变量，构造并校验设置对象。"""
     root = project_dir or Path(__file__).resolve().parents[1]
     load_dotenv(root / ".env")
 
     raw_dir = root / "data" / "raw"
     index_dir = root / "data" / "index"
+    # SOURCE_DIRS 支持用分号配置多个目录，同时兼容旧版单目录变量。
     configured_dirs = os.getenv("SOURCE_DIRS", "").strip()
     if configured_dirs:
         external_dirs = tuple(
@@ -101,6 +111,7 @@ def load_settings(project_dir: Path | None = None) -> Settings:
         external_dirs = (Path(single_dir),)
     else:
         external_dirs = (Path(r"D:\水务数据"),)
+    # 保序去重，并始终把应用上传目录纳入扫描范围。
     source_dirs = tuple(dict.fromkeys((*external_dirs, raw_dir)))
 
     settings = Settings(
